@@ -1613,6 +1613,51 @@
           </div>
         </div>
 
+                <!-- ── ZONAS DE NÃO ENTREGA ─────────────────────── -->
+        <div class="card cfg-card" style="margin-top:16px">
+          <div class="cfg-section-title">
+            <i class="fas fa-ban"></i> Zonas de Não Entrega
+            <small style="font-weight:400;color:#888;font-size:0.82rem;display:block;margin-top:4px">
+              Áreas onde NÃO fazemos delivery (outra filial, zona perigosa, etc.). Clientes dentro do raio ficam impedidos de finalizar pedido de entrega.
+            </small>
+          </div>
+
+          <div id="zonas-bloqueio-lista" style="margin-bottom:12px"></div>
+
+          <div style="background:#fef2f2;border:1.5px dashed #fca5a5;border-radius:10px;padding:14px">
+            <div style="font-weight:700;font-size:0.88rem;margin-bottom:10px;color:#991b1b">🚫 Adicionar Zona de Não Entrega</div>
+            <div class="cfg-grid">
+              <div class="form-group">
+                <label>Nome da Zona</label>
+                <input type="text" id="zbloq-nome" class="form-control" placeholder="Ex: Zona Filial Norte">
+              </div>
+              <div class="form-group">
+                <label>Link do Google Maps</label>
+                <input type="text" id="zbloq-link" class="form-control" placeholder="Cole o link do Maps aqui" oninput="_extrairCoordsZonaBloqueio(this.value)">
+              </div>
+              <div class="form-group">
+                <label>Latitude</label>
+                <input type="number" id="zbloq-lat" class="form-control" step="0.000001">
+              </div>
+              <div class="form-group">
+                <label>Longitude</label>
+                <input type="number" id="zbloq-lng" class="form-control" step="0.000001">
+              </div>
+              <div class="form-group">
+                <label>Raio (km)</label>
+                <input type="number" id="zbloq-raio" class="form-control" value="2" min="0.1" step="0.1">
+              </div>
+              <div class="form-group">
+                <label>Mensagem para o cliente (Opcional)</label>
+                <input type="text" id="zbloq-msg" class="form-control" placeholder="Ex: Esta região é atendida pela nossa filial Norte">
+              </div>
+            </div>
+            <button class="btn btn-danger" onclick="adicionarZonaBloqueio()" style="margin-top:10px;width:100%;background:#dc2626;color:#fff;border:none">
+              <i class="fas fa-ban"></i> Adicionar Zona de Não Entrega
+            </button>
+          </div>
+        </div>
+
         <!-- ── TAXA DE CARTÃO (repassada ao cliente: CartaoBR e Cartao) ── -->
         <div class="card cfg-card" style="margin-top:16px">
           <div class="cfg-section-title"><i class="fas fa-percent"></i> <span data-i18n="cfg.taxacartao_titulo">Tasa de Tarjeta (repasada al cliente)</span>

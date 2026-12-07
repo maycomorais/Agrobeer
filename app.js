@@ -3677,8 +3677,24 @@ function _executarGetPosition(btn, msg, boxErro) {
       // MUDANÇA 2: Adicionada a Margem de Segurança (10% + 150m)
       dist = (dist * 1.10) + 0.15;
 
+      // ── ZONA DE NÃO ENTREGA (bloqueia o pedido de delivery) ─────────────
+      const zonaBloqueada = _buscarZonaBloqueio(localCliente.lat, localCliente.lng);
+      if (zonaBloqueada) {
+        freteCalculado = 0;
+        freteMotoboy = 0;
+        _freteResolvidoSemGps = false;
+        msg.innerHTML = `<span style="color:#dc2626;font-weight:700">${_mensagemZonaBloqueio(zonaBloqueada)}</span>`;
+        msg.style.color = "#dc2626";
+        boxErro.style.display = "none";
+        btn.innerText = tt({es:"↻ Calcular de nuevo",pt:"↻ Calcular novamente",en:"↻ Calculate again",de:"↻ Erneut berechnen"});
+        btn.disabled = false;
+        atualizarTotalCheckout();
+        return;
+      }
+
       // ── VERIFICAÇÃO DE ZONAS ESPECIAIS (Prioridade Máxima) ─────────────
       const zona = (window.ZONAS_ESPECIAIS || []).find((z) => {
+        if (z.tipo === "bloqueio") return false;
         const distZona = calcularDistancia(z.lat, z.lng, localCliente.lat, localCliente.lng);
         // MUDANÇA 3: Number() para garantir
         return distZona <= Number(z.raio_km);
@@ -3798,6 +3814,54 @@ function _executarGetPosition(btn, msg, boxErro) {
     { timeout: 12000, maximumAge: 60000, enableHighAccuracy: true },
   );
 }
+
+// ==========================================
+// ZONAS DE NÃO ENTREGA (cliente)
+// ==========================================
+function _buscarZonaBloqueio(lat, lng) {
+  if (lat == null || lng == null) return null;
+  return (
+    (window.ZONAS_ESPECIAIS || []).find((z) => {
+      if (z.tipo !== "bloqueio") return false;
+      return calcularDistancia(Number(z.lat), Number(z.lng), Number(lat), Number(lng)) <= Number(z.raio_km);
+    }) || null
+  );
+}
+
+function _mensagemZonaBloqueio(zona) {
+  const base = tt({
+    es: "🚫 Lo sentimos, no realizamos entregas en esta zona.",
+    pt: "🚫 Desculpe, não realizamos entregas nesta região.",
+    en: "🚫 Sorry, we do not deliver to this area.",
+    de: "🚫 Leider liefern wir in dieses Gebiet nicht.",
+  });
+  const extra = zona && zona.mensagem
+    ? " " + String(zona.mensagem).replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    : "";
+  return base + extra;
+}
+
+const _enviarZapOriginal = enviarZap;
+
+enviarZap = async function () {
+  if (modoEntrega === "delivery" && localCliente) {
+    const zonaBloqueada = _buscarZonaBloqueio(localCliente.lat, localCliente.lng);
+    if (zonaBloqueada) {
+      alert(
+        _mensagemZonaBloqueio(zonaBloqueada) +
+        "\n\n" +
+        tt({
+          es: "Puede elegir la opción de retirar en el local.",
+          pt: "Você pode escolher a opção de retirada no local.",
+          en: "You can choose the pick-up option instead.",
+          de: "Sie können stattdessen die Abholung wählen.",
+        })
+      );
+      return;
+    }
+  }
+  return _enviarZapOriginal.apply(this, arguments);
+};
 
 function calcularDistancia(lat1, lon1, lat2, lon2) {
   const R = 6371;

@@ -16837,8 +16837,25 @@ async function calcularFretePDV() {
   const nota = usouRota ? "🛣️ rota" : "📏 linha reta*";
   const avisoMargem = ` <span style="font-size:0.65rem;color:#94a3b8;font-weight:normal">(c/ margem de segurança)</span>`;
 
-  // ── VERIFICAÇÃO DE ZONAS ESPECIAIS ───────────────────────────────────
+  // ── ZONA DE NÃO ENTREGA (prioridade máxima) ──────────────────────────
+  const zonaBloqueada = (_zonasEspeciaisCache || []).find((z) => {
+    if (z.tipo !== "bloqueio") return false;
+    return calcularDistancia(z.lat, z.lng, lat, lng) <= Number(z.raio_km);
+  });
+
+  if (zonaBloqueada) {
+    freteInput.value = "";
+    freteMotoboyInput.value = "0";
+    const motivo = zonaBloqueada.mensagem ? ` — ${zonaBloqueada.mensagem}` : "";
+    msg.innerHTML = `<span style="color:#dc2626;font-weight:700">🚫 NÃO ENTREGAMOS NESTA ZONA: ${zonaBloqueada.nome}${motivo}</span>`;
+    btn.disabled = false; btn.innerHTML = "📍 Calcular";
+    atualizarCarrinhoPDV();
+    return;
+  }
+
+  // ── VERIFICAÇÃO DE ZONAS ESPECIAIS (somente zonas de frete) ──────────
   const zona = (_zonasEspeciaisCache || []).find((z) => {
+    if (z.tipo === "bloqueio") return false;
     const distZona = calcularDistancia(z.lat, z.lng, lat, lng);
     return distZona <= Number(z.raio_km);
   });
@@ -16889,6 +16906,42 @@ async function calcularFretePDV() {
   btn.disabled = false; btn.innerHTML = "📍 Calcular";
   atualizarCarrinhoPDV();
 }
+
+// ==========================================
+// TRAVA: PDV não salva delivery em ZONA DE NÃO ENTREGA
+// (embrulha a salvarPedidoBalcao original, que permanece intacta)
+// ==========================================
+const _salvarPedidoBalcaoOriginal = salvarPedidoBalcao;
+
+salvarPedidoBalcao = async function () {
+  let tipo = document.getElementById("balcao-tipo-entrega")?.value || "balcao";
+  if (tipo === "balcao" && document.querySelector('.pdv-tipo-tab[data-tipo="delivery"].active')) {
+    tipo = "delivery";
+  }
+
+  if (tipo === "delivery") {
+    const lat = parseFloat(document.getElementById("balcao-geo-lat")?.value);
+    const lng = parseFloat(document.getElementById("balcao-geo-lng")?.value);
+
+    if (!isNaN(lat) && !isNaN(lng)) {
+      const zonaBloqueada = (_zonasEspeciaisCache || []).find((z) => {
+        if (z.tipo !== "bloqueio") return false;
+        return calcularDistancia(z.lat, z.lng, lat, lng) <= Number(z.raio_km);
+      });
+
+      if (zonaBloqueada) {
+        alert(
+          "🚫 NÃO ENTREGAMOS NESTA ZONA: " + zonaBloqueada.nome +
+          (zonaBloqueada.mensagem ? "\n\n" + zonaBloqueada.mensagem : "") +
+          "\n\nAltere o tipo do pedido para Retirada/Balcão ou informe outro endereço."
+        );
+        return;
+      }
+    }
+  }
+
+  return _salvarPedidoBalcaoOriginal.apply(this, arguments);
+};
 
 // ═══════════════════════════════════════════════════════════════
 // ONBOARDING — Configuração inicial do restaurante
@@ -17835,25 +17888,91 @@ async function carregarZonasEspeciais() {
 }
 
 function renderizarZonasEspeciais() {
-  const container = document.getElementById("zonas-especiais-lista");
-  if (!container) return;
+  const containerFrete = document.getElementById("zonas-especiais-lista");
+  const containerBloqueio = document.getElementById("zonas-bloqueio-lista");
 
-  if (_zonasEspeciaisCache.length === 0) {
-    container.innerHTML = '<div style="text-align:center;color:#94a3b8;font-size:0.85rem;padding:10px">Ninguna zona configurada.</div>';
-    return;
+  const _esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+  // Mantém o índice ORIGINAL do array para o botão de remover funcionar corretamente
+  const comIndice = _zonasEspeciaisCache.map((z, i) => ({ z, i }));
+  const zonasFrete = comIndice.filter((o) => o.z.tipo !== "bloqueio");
+  const zonasBloqueio = comIndice.filter((o) => o.z.tipo === "bloqueio");
+
+  if (containerFrete) {
+    if (zonasFrete.length === 0) {
+      containerFrete.innerHTML = '<div style="text-align:center;color:#94a3b8;font-size:0.85rem;padding:10px">Ninguna zona configurada.</div>';
+    } else {
+      containerFrete.innerHTML = zonasFrete.map(({ z, i }) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;background:#f0fdf4;border:1.5px solid #86efac;border-radius:10px;padding:12px;margin-bottom:8px">
+          <div>
+            <div style="font-weight:700;color:#166534">${_esc(z.nome)}</div>
+            <div style="font-size:0.8rem;color:#15803d">
+              Raio: ${z.raio_km}km | Cliente: Gs ${Number(z.valor_cliente || 0).toLocaleString("es-PY")} | Motoboy: Gs ${Number(z.valor_motoboy || 0).toLocaleString("es-PY")}
+            </div>
+          </div>
+          <button onclick="removerZonaEspecial(${i})" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:700">🗑️</button>
+        </div>
+      `).join("");
+    }
   }
 
-  container.innerHTML = _zonasEspeciaisCache.map((z, i) => `
-    <div style="display:flex;justify-content:space-between;align-items:center;background:#f0fdf4;border:1.5px solid #86efac;border-radius:10px;padding:12px;margin-bottom:8px">
-      <div>
-        <div style="font-weight:700;color:#166534">${z.nome}</div>
-        <div style="font-size:0.8rem;color:#15803d">
-          Raio: ${z.raio_km}km | Cliente: Gs ${z.valor_cliente.toLocaleString("es-PY")} | Motoboy: Gs ${z.valor_motoboy.toLocaleString("es-PY")}
+  if (containerBloqueio) {
+    if (zonasBloqueio.length === 0) {
+      containerBloqueio.innerHTML = '<div style="text-align:center;color:#94a3b8;font-size:0.85rem;padding:10px">Nenhuma zona de não entrega configurada.</div>';
+    } else {
+      containerBloqueio.innerHTML = zonasBloqueio.map(({ z, i }) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;background:#fef2f2;border:1.5px solid #fca5a5;border-radius:10px;padding:12px;margin-bottom:8px">
+          <div>
+            <div style="font-weight:700;color:#991b1b">🚫 ${_esc(z.nome)}</div>
+            <div style="font-size:0.8rem;color:#b91c1c">
+              Raio: ${z.raio_km}km${z.mensagem ? " | " + _esc(z.mensagem) : ""}
+            </div>
+          </div>
+          <button onclick="removerZonaEspecial(${i})" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:700">🗑️</button>
         </div>
-      </div>
-      <button onclick="removerZonaEspecial(${i})" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:700">🗑️</button>
-    </div>
-  `).join("");
+      `).join("");
+    }
+  }
+}
+
+function _extrairCoordsZonaBloqueio(url) {
+  if (!url) return;
+
+  const coords = _extrairCoordsGmaps(url);
+
+  if (coords.lat !== null && coords.lng !== null) {
+    document.getElementById("zbloq-lat").value = coords.lat;
+    document.getElementById("zbloq-lng").value = coords.lng;
+  }
+}
+
+async function adicionarZonaBloqueio() {
+  const nome = document.getElementById("zbloq-nome").value.trim();
+  const lat = parseFloat(document.getElementById("zbloq-lat").value);
+  const lng = parseFloat(document.getElementById("zbloq-lng").value);
+  const raio = parseFloat(document.getElementById("zbloq-raio").value);
+  const mensagem = document.getElementById("zbloq-msg").value.trim();
+
+  if (!nome || isNaN(lat) || isNaN(lng) || isNaN(raio) || raio <= 0) {
+    return alert("Preencha o nome, a localização (link ou lat/lng) e o raio corretamente.");
+  }
+
+  _zonasEspeciaisCache.push({
+    tipo: "bloqueio",
+    nome,
+    lat,
+    lng,
+    raio_km: raio,
+    mensagem,
+  });
+
+  await _salvarZonasNoBanco();
+
+  document.getElementById("zbloq-nome").value = "";
+  document.getElementById("zbloq-link").value = "";
+  document.getElementById("zbloq-lat").value = "";
+  document.getElementById("zbloq-lng").value = "";
+  document.getElementById("zbloq-msg").value = "";
 }
 
 function _extrairCoordsZona(url) {
