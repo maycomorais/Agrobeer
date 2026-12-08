@@ -10794,6 +10794,12 @@ function pdvSelecionarTipo(tipo, btn) {
   
   const delivRow = document.getElementById("pdv-delivery-row");
   if (delivRow) delivRow.style.display = tipo === "delivery" ? "block" : "none";
+
+  // Delivery não usa mesa: limpa o número (exceto se há uma mesa aberta sendo editada)
+  if (tipo === "delivery" && !window._mesaAbertaId) {
+    const elMesa = document.getElementById("balcao-mesa");
+    if (elMesa) elMesa.value = "";
+  }
   
   atualizarCarrinhoPDV();
 }
@@ -16752,6 +16758,11 @@ function _extrairCoordsGmaps(linkStr) {
 function pdvOnGmapsLinkInput(val) {
   const btnAbrir = document.getElementById("btn-abrir-gmaps");
   const v = (val || "").trim();
+
+  // O link passa a ser o endereço do pedido (campo oculto lido ao salvar)
+  const elEndereco = document.getElementById("balcao-endereco");
+  if (elEndereco) elEndereco.value = v;
+
   if (!btnAbrir) return;
   if (v.startsWith("http")) {
     btnAbrir.href = v;
@@ -17893,10 +17904,16 @@ function renderizarZonasEspeciais() {
 
   const _esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-  // Mantém o índice ORIGINAL do array para o botão de remover funcionar corretamente
+  // Mantém o índice ORIGINAL do array para editar/remover a zona certa
   const comIndice = _zonasEspeciaisCache.map((z, i) => ({ z, i }));
   const zonasFrete = comIndice.filter((o) => o.z.tipo !== "bloqueio");
   const zonasBloqueio = comIndice.filter((o) => o.z.tipo === "bloqueio");
+
+  const _botoes = (i) => `
+    <div style="display:flex;gap:6px">
+      <button onclick="editarZonaEspecial(${i})" title="Editar" style="background:#dbeafe;color:#1d4ed8;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:700">✏️</button>
+      <button onclick="removerZonaEspecial(${i})" title="Remover" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:700">🗑️</button>
+    </div>`;
 
   if (containerFrete) {
     if (zonasFrete.length === 0) {
@@ -17910,7 +17927,7 @@ function renderizarZonasEspeciais() {
               Raio: ${z.raio_km}km | Cliente: Gs ${Number(z.valor_cliente || 0).toLocaleString("es-PY")} | Motoboy: Gs ${Number(z.valor_motoboy || 0).toLocaleString("es-PY")}
             </div>
           </div>
-          <button onclick="removerZonaEspecial(${i})" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:700">🗑️</button>
+          ${_botoes(i)}
         </div>
       `).join("");
     }
@@ -17928,7 +17945,7 @@ function renderizarZonasEspeciais() {
               Raio: ${z.raio_km}km${z.mensagem ? " | " + _esc(z.mensagem) : ""}
             </div>
           </div>
-          <button onclick="removerZonaEspecial(${i})" style="background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:6px 12px;cursor:pointer;font-weight:700">🗑️</button>
+          ${_botoes(i)}
         </div>
       `).join("");
     }
@@ -18017,9 +18034,952 @@ async function removerZonaEspecial(index) {
   await _salvarZonasNoBanco();
 }
 
+function editarZonaEspecial(index) {
+  const z = _zonasEspeciaisCache[index];
+  if (!z) return;
+
+  document.getElementById("zona-edit-modal")?.remove();
+
+  const ehBloqueio = z.tipo === "bloqueio";
+  const _a = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const estiloInput = "width:100%;padding:9px 10px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:0.9rem;margin-top:3px;box-sizing:border-box";
+  const estiloLabel = "font-size:0.78rem;font-weight:600;color:#555;display:block;margin-top:10px";
+
+  const camposExtras = ehBloqueio
+    ? `<label style="${estiloLabel}">Mensagem para o cliente (Opcional)</label>
+       <input type="text" id="zedit-msg" value="${_a(z.mensagem || "")}" style="${estiloInput}" placeholder="Ex: Esta região é atendida pela nossa filial Norte">`
+    : `<div style="display:flex;gap:10px">
+         <div style="flex:1">
+           <label style="${estiloLabel}">Frete Cliente (Gs)</label>
+           <input type="number" id="zedit-valor-cliente" value="${_a(z.valor_cliente ?? 0)}" min="0" style="${estiloInput}">
+         </div>
+         <div style="flex:1">
+           <label style="${estiloLabel}">Pago ao Motoboy (Gs)</label>
+           <input type="number" id="zedit-valor-motoboy" value="${_a(z.valor_motoboy ?? 0)}" min="0" style="${estiloInput}">
+         </div>
+       </div>`;
+
+  const overlay = document.createElement("div");
+  overlay.id = "zona-edit-modal";
+  overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px";
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+
+  overlay.innerHTML = `
+    <div style="background:#fff;border-radius:16px;width:100%;max-width:460px;max-height:90vh;overflow-y:auto;padding:20px;box-shadow:0 10px 40px rgba(0,0,0,0.25)">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <div style="font-weight:800;font-size:1.05rem;color:${ehBloqueio ? "#991b1b" : "#166534"}">
+          ${ehBloqueio ? "🚫 Editar Zona de Não Entrega" : "✏️ Editar Zona Especial"}
+        </div>
+        <button onclick="document.getElementById('zona-edit-modal').remove()" style="background:#f3f4f6;border:none;border-radius:50%;width:32px;height:32px;font-size:1.1rem;cursor:pointer;color:#666">✕</button>
+      </div>
+
+      <label style="${estiloLabel}">Nome da Zona</label>
+      <input type="text" id="zedit-nome" value="${_a(z.nome)}" style="${estiloInput}">
+
+      <label style="${estiloLabel}">Novo link do Google Maps (opcional — preenche lat/lng)</label>
+      <input type="text" id="zedit-link" placeholder="Cole um link para trocar a localização" oninput="_extrairCoordsZonaEdicao(this.value)" style="${estiloInput}">
+
+      <div style="display:flex;gap:10px">
+        <div style="flex:1">
+          <label style="${estiloLabel}">Latitude</label>
+          <input type="number" id="zedit-lat" value="${_a(z.lat)}" step="0.000001" style="${estiloInput}">
+        </div>
+        <div style="flex:1">
+          <label style="${estiloLabel}">Longitude</label>
+          <input type="number" id="zedit-lng" value="${_a(z.lng)}" step="0.000001" style="${estiloInput}">
+        </div>
+      </div>
+
+      <label style="${estiloLabel}">Raio (km)</label>
+      <input type="number" id="zedit-raio" value="${_a(z.raio_km)}" min="0.1" step="0.1" style="${estiloInput}">
+
+      ${camposExtras}
+
+      <div style="display:flex;gap:10px;margin-top:18px">
+        <button onclick="document.getElementById('zona-edit-modal').remove()" style="flex:1;padding:12px;background:#f3f4f6;color:#333;border:none;border-radius:10px;font-weight:700;cursor:pointer">Cancelar</button>
+        <button onclick="salvarEdicaoZonaEspecial(${index})" style="flex:2;padding:12px;background:${ehBloqueio ? "#dc2626" : "#16a34a"};color:#fff;border:none;border-radius:10px;font-weight:800;cursor:pointer">💾 Salvar alterações</button>
+      </div>
+    </div>`;
+
+  document.body.appendChild(overlay);
+}
+
+function _extrairCoordsZonaEdicao(url) {
+  if (!url) return;
+
+  const coords = _extrairCoordsGmaps(url);
+
+  if (coords.lat !== null && coords.lng !== null) {
+    document.getElementById("zedit-lat").value = coords.lat;
+    document.getElementById("zedit-lng").value = coords.lng;
+  }
+}
+
+async function salvarEdicaoZonaEspecial(index) {
+  const z = _zonasEspeciaisCache[index];
+  if (!z) return;
+
+  const nome = document.getElementById("zedit-nome").value.trim();
+  const lat = parseFloat(document.getElementById("zedit-lat").value);
+  const lng = parseFloat(document.getElementById("zedit-lng").value);
+  const raio = parseFloat(document.getElementById("zedit-raio").value);
+
+  if (!nome || isNaN(lat) || isNaN(lng) || isNaN(raio) || raio <= 0) {
+    return alert("Preencha o nome, a localização e o raio corretamente.");
+  }
+
+  let atualizada;
+
+  if (z.tipo === "bloqueio") {
+    const mensagem = document.getElementById("zedit-msg").value.trim();
+    atualizada = { ...z, tipo: "bloqueio", nome, lat, lng, raio_km: raio, mensagem };
+  } else {
+    const vCliente = parseFloat(document.getElementById("zedit-valor-cliente").value);
+    const vMotoboy = parseFloat(document.getElementById("zedit-valor-motoboy").value);
+
+    if (isNaN(vCliente) || isNaN(vMotoboy) || vCliente < 0 || vMotoboy < 0) {
+      return alert("Informe valores válidos para o frete do cliente e do motoboy.");
+    }
+
+    atualizada = { ...z, nome, lat, lng, raio_km: raio, valor_cliente: vCliente, valor_motoboy: vMotoboy };
+  }
+
+  _zonasEspeciaisCache[index] = atualizada;
+  document.getElementById("zona-edit-modal")?.remove();
+  await _salvarZonasNoBanco();
+}
+
 async function _salvarZonasNoBanco() {
   const { error } = await supa.from("configuracoes").update({ zonas_especiais: _zonasEspeciaisCache }).gt("id", 0);
   if (error) return alert("Erro ao salvar zonas: " + error.message);
   renderizarZonasEspeciais();
   _pdvToast("✅ Zonas atualizadas!");
 }
+
+// ==========================================
+// PDV — PIZZA EM ETAPAS (mesmo fluxo do app do cliente)
+// 1) Tamanho → 2) Inteira / Meia a Meia... → 3) Sabor 1, Sabor 2... → 4) Borda
+// ==========================================
+
+function _pdvPizzaEsc(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function _pdvPizzaPrecoTipo(tam, tipo) {
+  if (!tam) return 0;
+  const precos = tam.precos || {};
+  if (tipo && precos[tipo] > 0) return precos[tipo];
+  if (tipo) {
+    const k = Object.keys(precos).find((k2) => k2.toLowerCase() === String(tipo).toLowerCase());
+    if (k && precos[k] > 0) return precos[k];
+  }
+  return tam.preco || 0;
+}
+
+function _pdvPizzaPrecoMin(tam) {
+  if (!tam) return 0;
+  const vals = Object.values(tam.precos || {}).filter((v) => v > 0);
+  return vals.length ? Math.min(...vals) : tam.preco || 0;
+}
+
+function _pdvPizzaScroll(el) {
+  if (!el) return;
+  setTimeout(() => el.scrollIntoView({ behavior: "smooth", block: "nearest" }), 60);
+}
+
+function _pdvPizzaCabecalhoPasso(num, titulo) {
+  return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+    <span style="background:#e74c3c;color:#fff;border-radius:50%;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;font-size:0.78rem;font-weight:800;flex-shrink:0">${num}</span>
+    <span style="font-size:0.88rem;font-weight:700;color:#1a1a1a">${titulo}</span>
+  </div>`;
+}
+
+function _mostrarModalPizzaPDV(produto) {
+  document.getElementById("pdv-opcoes-modal")?.remove();
+
+  let cfg = produto.montagem_config || {};
+  if (typeof cfg === "string") {
+    try { cfg = JSON.parse(cfg); } catch (_) { cfg = {}; }
+  }
+  const p = cfg.pizza || cfg;
+
+  const cacheKey = "pdv_" + (produto.id || Date.now());
+  window._pdvProdCache[cacheKey] = produto;
+
+  window._pdvPizza = {
+    p,
+    tam: null,
+    numSabores: null,
+    sabores: [],
+    borda: null,
+    saboresDisp: (p.sabores || []).filter((s) => s.ativo !== false),
+  };
+
+  const overlay = document.createElement("div");
+  overlay.id = "pdv-opcoes-modal";
+  overlay.style.cssText =
+    "position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:99999;display:flex;align-items:flex-end;justify-content:center;padding:0";
+  overlay.onclick = (e) => {
+    if (e.target === overlay) overlay.remove();
+  };
+
+  const modal = document.createElement("div");
+  modal.style.cssText =
+    "background:#fff;border-radius:20px 20px 0 0;width:100%;max-width:520px;max-height:88vh;overflow-y:auto;padding:20px 16px 32px;box-shadow:0 -8px 40px rgba(0,0,0,0.2)";
+
+  modal.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div>
+        <div style="font-weight:800;font-size:1rem;color:#1a1a1a">🍕 ${_pdvPizzaEsc(produto.nome)}</div>
+        <div style="font-size:0.8rem;color:#888">Monte a pizza passo a passo</div>
+      </div>
+      <button onclick="document.getElementById('pdv-opcoes-modal').remove()"
+        style="background:#f3f4f6;border:none;border-radius:50%;width:32px;height:32px;font-size:1.1rem;cursor:pointer;color:#666">✕</button>
+    </div>
+
+    <div id="_pdvpz-root">
+      <div id="_pdvpz-s1" style="margin-bottom:16px">
+        ${_pdvPizzaCabecalhoPasso(1, "Escolha o tamanho")}
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          ${(p.tamanhos || [])
+            .map(
+              (t, i) => `
+            <button type="button" class="_pdvpz-tam" data-i="${i}" onclick="_pdvPizzaEscolherTamanho(${i})"
+              style="border:2px solid #e5e7eb;background:#fff;border-radius:10px;padding:10px 12px;cursor:pointer;text-align:center;min-width:84px;transition:all .15s">
+              <div style="font-weight:700;font-size:0.9rem">${_pdvPizzaEsc(t.nome)}</div>
+              ${t.fatias ? `<div style="font-size:0.7rem;color:#888">${t.fatias} fatias</div>` : ""}
+              ${t.cm ? `<div style="font-size:0.7rem;color:#888">⌀${t.cm}cm</div>` : ""}
+              <div style="font-size:0.82rem;font-weight:800;color:#e74c3c;margin-top:3px">Gs ${(t.preco || 0).toLocaleString("es-PY")}</div>
+            </button>`,
+            )
+            .join("")}
+        </div>
+      </div>
+      <div id="_pdvpz-s2" style="display:none;margin-bottom:16px"></div>
+      <div id="_pdvpz-s3" style="display:none;margin-bottom:16px"></div>
+      <div id="_pdvpz-s4" style="display:none;margin-bottom:16px"></div>
+      <div id="_pdvpz-resumo" style="display:none;background:#fff5f5;border:1.5px solid #fca5a5;border-radius:10px;padding:10px 14px;margin-bottom:8px"></div>
+    </div>
+
+    <div id="_pdv-obs-row" style="margin-top:12px">
+      <label style="font-size:0.8rem;font-weight:600;color:#555">Observaciones</label>
+      <input type="text" id="_pdv-obs-input" class="form-control" placeholder="Ex: sem cebola, bem passado..." style="margin-top:4px">
+    </div>
+    <button id="_pdv-modal-add" onclick="_pdvModalConfirmar('${cacheKey}')"
+      style="width:100%;padding:14px;background:var(--primary,#1a7a2e);color:#fff;border:none;border-radius:12px;font-size:1rem;font-weight:800;cursor:pointer;margin-top:16px">
+      ✅ Agregar al Pedido
+    </button>`;
+
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+
+  // Só um tamanho? Já seleciona e avança.
+  if ((p.tamanhos || []).length === 1) _pdvPizzaEscolherTamanho(0);
+}
+
+/* Passo 1 → Tamanho */
+function _pdvPizzaEscolherTamanho(i) {
+  const st = window._pdvPizza;
+  if (!st) return;
+  const tam = (st.p.tamanhos || [])[i];
+  if (!tam) return;
+
+  st.tam = tam;
+  st.numSabores = null;
+  st.sabores = [];
+  st.borda = null;
+
+  document.querySelectorAll("#_pdvpz-s1 ._pdvpz-tam").forEach((b) => {
+    const sel = parseInt(b.dataset.i) === i;
+    b.style.borderColor = sel ? "#e74c3c" : "#e5e7eb";
+    b.style.background = sel ? "#fff5f5" : "#fff";
+  });
+
+  // Esconde passos seguintes ao (re)escolher o tamanho
+  ["_pdvpz-s3", "_pdvpz-s4"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) { el.innerHTML = ""; el.style.display = "none"; }
+  });
+
+  _pdvPizzaRenderDivisao();
+  _pdvPizzaAtualizarResumo();
+}
+
+/* Passo 2 → Inteira / Meia a Meia / 3 / 4 sabores (limite = max_sabores do tamanho) */
+function _pdvPizzaRenderDivisao() {
+  const st = window._pdvPizza;
+  const s2 = document.getElementById("_pdvpz-s2");
+  if (!st || !s2) return;
+
+  const maxSab = Math.max(1, parseInt(st.tam?.max_sabores || st.p.max_sabores || 1));
+  const labels = { 1: "Inteira", 2: "Meia a Meia", 3: "3 Sabores", 4: "4 Sabores" };
+  const icones = { 1: "🍕", 2: "🍕🍕", 3: "🍕🍕🍕", 4: "🍕🍕🍕🍕" };
+  const opcoes = Array.from({ length: maxSab }, (_, k) => k + 1);
+
+  s2.innerHTML = `
+    ${_pdvPizzaCabecalhoPasso(2, "Quantos sabores?")}
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      ${opcoes
+        .map(
+          (n) => `
+        <button type="button" class="_pdvpz-div" data-n="${n}" onclick="_pdvPizzaEscolherDivisao(${n})"
+          style="border:2px solid #e5e7eb;background:#fff;border-radius:10px;padding:10px 14px;cursor:pointer;text-align:center;min-width:96px;transition:all .15s">
+          <div style="font-size:1.1rem">${icones[n] || "🍕"}</div>
+          <div style="font-size:0.82rem;font-weight:700;margin-top:2px">${labels[n] || n + " Sabores"}</div>
+        </button>`,
+        )
+        .join("")}
+    </div>`;
+  s2.style.display = "block";
+  _pdvPizzaScroll(s2);
+
+  // Só existe "Inteira"? Avança sozinho.
+  if (maxSab === 1) _pdvPizzaEscolherDivisao(1);
+}
+
+function _pdvPizzaEscolherDivisao(n) {
+  const st = window._pdvPizza;
+  if (!st) return;
+
+  st.numSabores = n;
+  st.sabores = new Array(n).fill(null);
+  st.borda = null;
+
+  document.querySelectorAll("#_pdvpz-s2 ._pdvpz-div").forEach((b) => {
+    const sel = parseInt(b.dataset.n) === n;
+    b.style.borderColor = sel ? "#e74c3c" : "#e5e7eb";
+    b.style.background = sel ? "#fff5f5" : "#fff";
+  });
+
+  const s3 = document.getElementById("_pdvpz-s3");
+  const s4 = document.getElementById("_pdvpz-s4");
+  if (s4) { s4.innerHTML = ""; s4.style.display = "none"; }
+  if (!s3) return;
+
+  s3.innerHTML = "";
+  s3.style.display = "block";
+  _pdvPizzaRenderSlot(0);
+  _pdvPizzaAtualizarResumo();
+}
+
+/* Passo 3 → Sabor 1, depois Sabor 2... (um bloco por vez) */
+function _pdvPizzaRenderSlot(slot) {
+  const st = window._pdvPizza;
+  const s3 = document.getElementById("_pdvpz-s3");
+  if (!st || !s3 || document.getElementById(`_pdvpz-slot-${slot}`)) return;
+
+  const n = st.numSabores || 1;
+  const tam = st.tam;
+  const precoMin = _pdvPizzaPrecoMin(tam);
+
+  const titulo =
+    n === 1 ? "Escolha o sabor" : `Escolha o ${slot + 1}º sabor <span style="font-weight:600;color:#e74c3c">(${slot + 1}/${n})</span>`;
+
+  const bloco = document.createElement("div");
+  bloco.id = `_pdvpz-slot-${slot}`;
+  bloco.style.cssText = slot > 0 ? "margin-top:16px" : "";
+
+  bloco.innerHTML = `
+    ${_pdvPizzaCabecalhoPasso(3, titulo)}
+    <div style="display:flex;flex-direction:column;gap:6px">
+      ${st.saboresDisp
+        .map((s, idx) => {
+          const diff = _pdvPizzaPrecoTipo(tam, s.tipo) - precoMin;
+          const precoLbl = diff > 0
+            ? `<span style="font-size:0.78rem;font-weight:700;color:#e74c3c;white-space:nowrap">+Gs ${diff.toLocaleString("es-PY")}</span>`
+            : "";
+          const tipoBadge = s.tipo
+            ? `<span style="font-size:0.68rem;background:#fef3c7;color:#92400e;border-radius:4px;padding:1px 6px;margin-left:4px;font-weight:600">${_pdvPizzaEsc(s.tipo)}</span>`
+            : "";
+          return `
+          <button type="button" class="_pdvpz-sabor" data-slot="${slot}" data-idx="${idx}" onclick="_pdvPizzaEscolherSabor(${slot}, ${idx})"
+            style="display:flex;align-items:center;gap:10px;border:1.5px solid #e5e7eb;background:#fff;border-radius:8px;padding:8px 10px;cursor:pointer;text-align:left;width:100%;transition:all .15s">
+            ${s.img ? `<img src="${_pdvPizzaEsc(s.img)}" style="width:36px;height:36px;border-radius:6px;object-fit:cover;flex-shrink:0" onerror="this.style.display='none'">` : `<span style="font-size:1.4rem;flex-shrink:0">🍕</span>`}
+            <div style="flex:1;min-width:0">
+              <div style="font-size:0.88rem;font-weight:600">${_pdvPizzaEsc(s.nome)}${tipoBadge}</div>
+              ${s.desc ? `<div style="font-size:0.73rem;color:#888;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${_pdvPizzaEsc(s.desc)}</div>` : ""}
+            </div>
+            ${precoLbl}
+            <span class="_pdvpz-tag" style="display:none;background:#e74c3c;color:#fff;border-radius:10px;padding:1px 8px;font-size:0.72rem;font-weight:800">${n > 1 ? `${slot + 1}/${n}` : "✓"}</span>
+          </button>`;
+        })
+        .join("")}
+    </div>`;
+
+  s3.appendChild(bloco);
+  _pdvPizzaScroll(bloco);
+}
+
+function _pdvPizzaEscolherSabor(slot, idx) {
+  const st = window._pdvPizza;
+  if (!st) return;
+  const s = st.saboresDisp[idx];
+  if (!s) return;
+
+  st.sabores[slot] = { nome: s.nome, tipo: s.tipo || "" };
+
+  document.querySelectorAll(`#_pdvpz-slot-${slot} ._pdvpz-sabor`).forEach((b) => {
+    const sel = parseInt(b.dataset.idx) === idx;
+    b.style.borderColor = sel ? "#e74c3c" : "#e5e7eb";
+    b.style.background = sel ? "#fff5f5" : "#fff";
+    const tag = b.querySelector("._pdvpz-tag");
+    if (tag) tag.style.display = sel ? "inline-block" : "none";
+  });
+
+  const n = st.numSabores || 1;
+  if (slot + 1 < n) {
+    _pdvPizzaRenderSlot(slot + 1); // próximo sabor
+  } else if (st.sabores.filter(Boolean).length >= n) {
+    _pdvPizzaRenderBorda(); // todos escolhidos → borda
+  }
+  _pdvPizzaAtualizarResumo();
+}
+
+/* Passo 4 → Borda (opcional) */
+function _pdvPizzaRenderBorda() {
+  const st = window._pdvPizza;
+  const s4 = document.getElementById("_pdvpz-s4");
+  if (!st || !s4 || s4.innerHTML.trim()) return;
+
+  const bordas = st.p.bordas || [];
+  if (!bordas.length) return;
+
+  st.borda = null;
+  s4.innerHTML = `
+    ${_pdvPizzaCabecalhoPasso(4, "Borda recheada?")}
+    <div style="display:flex;flex-wrap:wrap;gap:6px">
+      <button type="button" class="_pdvpz-borda" data-idx="-1" onclick="_pdvPizzaEscolherBorda(-1)"
+        style="border:2px solid #27ae60;background:#f0fff4;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:0.85rem;font-weight:600">
+        Sem borda
+      </button>
+      ${bordas
+        .map((b, i) => {
+          const preco = _pdvPrecoBorda(st.tam, b);
+          return `
+        <button type="button" class="_pdvpz-borda" data-idx="${i}" onclick="_pdvPizzaEscolherBorda(${i})"
+          style="border:2px solid #e5e7eb;background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:0.85rem;font-weight:600">
+          🧀 ${_pdvPizzaEsc(b.nome)}${preco > 0 ? ` <span style="color:#e74c3c">+Gs ${preco.toLocaleString("es-PY")}</span>` : ""}
+        </button>`;
+        })
+        .join("")}
+    </div>`;
+  s4.style.display = "block";
+  _pdvPizzaScroll(s4);
+}
+
+function _pdvPizzaEscolherBorda(idx) {
+  const st = window._pdvPizza;
+  if (!st) return;
+
+  st.borda = idx >= 0 ? (st.p.bordas || [])[idx] || null : null;
+
+  document.querySelectorAll("#_pdvpz-s4 ._pdvpz-borda").forEach((b) => {
+    const sel = parseInt(b.dataset.idx) === idx;
+    b.style.borderColor = sel ? "#27ae60" : "#e5e7eb";
+    b.style.background = sel ? "#f0fff4" : "#fff";
+  });
+
+  _pdvPizzaAtualizarResumo();
+}
+
+/* Resumo + total em tempo real */
+function _pdvPizzaCalcular() {
+  const st = window._pdvPizza;
+  if (!st || !st.tam) return { base: 0, borda: 0, total: 0 };
+
+  const escolhidos = st.sabores.filter(Boolean);
+  const base = escolhidos.length
+    ? Math.max(...escolhidos.map((s) => _pdvPizzaPrecoTipo(st.tam, s.tipo)))
+    : st.tam.preco || 0;
+  const borda = st.borda ? _pdvPrecoBorda(st.tam, st.borda) : 0;
+  return { base, borda, total: base + borda };
+}
+
+function _pdvPizzaAtualizarResumo() {
+  const st = window._pdvPizza;
+  const el = document.getElementById("_pdvpz-resumo");
+  if (!st || !el) return;
+
+  if (!st.tam) { el.style.display = "none"; return; }
+
+  const n = st.numSabores || 0;
+  const { total } = _pdvPizzaCalcular();
+  const linha = (a, b) =>
+    `<div style="display:flex;justify-content:space-between;font-size:0.8rem;padding:2px 0"><span style="color:#888">${a}</span><span style="font-weight:600">${b}</span></div>`;
+
+  const linhasSabores = st.sabores
+    .map((s, i) => (s ? linha(n > 1 ? `${i + 1}/${n} Sabor` : "Sabor", _pdvPizzaEsc(s.nome)) : ""))
+    .join("");
+
+  const temTipos = st.sabores.some((s) => s && s.tipo);
+  const nota = n > 1 && temTipos
+    ? `<div style="font-size:0.7rem;color:#888;margin:4px 0">★ Prevalece el precio del tipo más caro entre los sabores</div>`
+    : "";
+
+  el.style.display = "block";
+  el.innerHTML = `
+    ${linha("Tamanho", _pdvPizzaEsc(st.tam.nome) + (st.tam.fatias ? ` (${st.tam.fatias} fatias)` : ""))}
+    ${linhasSabores}
+    ${st.borda ? linha("Borda", _pdvPizzaEsc(st.borda.nome)) : ""}
+    ${nota}
+    <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px dashed #fca5a5;margin-top:6px;padding-top:6px">
+      <span style="font-size:0.8rem;color:#888">Total estimado:</span>
+      <span style="font-size:1.3rem;font-weight:800;color:#e74c3c">Gs ${total.toLocaleString("es-PY")}</span>
+    </div>`;
+}
+
+/* Confirmar → coloca no carrinho do PDV */
+function _pdvPizzaConfirmar(cacheKey) {
+  const modal = document.getElementById("pdv-opcoes-modal");
+  const st = window._pdvPizza;
+  const produto = window._pdvProdCache[cacheKey];
+  if (!modal || !st || !produto) return;
+
+  if (!st.tam) return alert("Escolha o tamanho da pizza.");
+  if (!st.numSabores) return alert("Escolha se a pizza será inteira ou dividida.");
+
+  const faltando = st.sabores.findIndex((s) => !s);
+  if (faltando !== -1) {
+    return alert(st.numSabores === 1 ? "Escolha o sabor." : `Escolha o ${faltando + 1}º sabor.`);
+  }
+
+  const obs = modal.querySelector("#_pdv-obs-input")?.value?.trim() || "";
+  const { total } = _pdvPizzaCalcular();
+
+  const montagem = ["Sabores: " + st.sabores.map((s) => s.nome).join(" / ")];
+  if (st.borda) montagem.push("Borda: " + st.borda.nome);
+
+  carrinhoPDV.push({
+    id: produto.id,
+    nome: produto.nome,
+    img: produto.imagem_url,
+    categoria_slug: produto.categoria_slug || "",
+    es_bebida: produto.es_bebida || false,
+    promocao_dia: produto.promocao_dia || false,
+    preco: total,
+    qtd: 1,
+    variacao: st.tam.nome || "",
+    variacao_inventario_id: null,
+    montagem,
+    obs,
+  });
+
+  atualizarCarrinhoPDV();
+  modal.remove();
+  window._pdvPizza = null;
+
+  if (_deveMostrarExtrasGlobais(produto)) {
+    _getExtrasGlobais().then((extras) => {
+      if (extras?.length > 0) _mostrarUpsellExtrasPDV(produto, extras);
+    });
+  }
+}
+
+// ── Liga o novo modal de pizza no fluxo do PDV (as funções originais permanecem intactas) ──
+const _mostrarModalOpcoesPDVOriginal = _mostrarModalOpcoesPDV;
+_mostrarModalOpcoesPDV = function (produto, tipo) {
+  if (tipo === "pizza") return _mostrarModalPizzaPDV(produto);
+  return _mostrarModalOpcoesPDVOriginal.apply(this, arguments);
+};
+
+const _pdvModalConfirmarOriginal = _pdvModalConfirmar;
+_pdvModalConfirmar = function (cacheKey) {
+  const modal = document.getElementById("pdv-opcoes-modal");
+  if (modal && modal.querySelector("#_pdvpz-root")) return _pdvPizzaConfirmar(cacheKey);
+  return _pdvModalConfirmarOriginal.apply(this, arguments);
+};
+
+// ==========================================
+// PDV DELIVERY SIMPLIFICADO — ajuste manual do frete
+// ==========================================
+function pdvToggleFreteManual(forcarAbrir) {
+  const box = document.getElementById("pdv-frete-manual");
+  if (!box) return;
+  const abrir = forcarAbrir === true ? true : box.style.display === "none";
+  box.style.display = abrir ? "flex" : "none";
+  if (abrir) document.getElementById("balcao-frete")?.focus();
+}
+
+// Embrulha o cálculo original: se o resultado for "a combinar", já abre o campo manual
+const _calcularFretePDVOriginal = calcularFretePDV;
+calcularFretePDV = async function () {
+  await _calcularFretePDVOriginal.apply(this, arguments);
+  const msg = document.getElementById("frete-msg-pdv");
+  if (msg && /combinar/i.test(msg.textContent || "")) pdvToggleFreteManual(true);
+};
+
+// ==========================================
+// EDITAR FRETE DO PEDIDO (tela Pedidos)
+// ==========================================
+window._pedFreteTipoCache = window._pedFreteTipoCache || {};
+
+// Recalcula o total do pedido trocando só o frete (cupom, desconto e demais ajustes são preservados)
+function _calcularTotalComFretePedido(p, novoFrete) {
+  const freteAnt = Number(p.frete_cobrado_cliente || 0);
+  const taxaServAnt = Number(p.taxa_servico_valor || 0);
+  const taxaCartAnt = Number(p.taxa_cartao_valor || 0);
+
+  const baseAnt = Number(p.total_geral || 0) - taxaServAnt - taxaCartAnt;
+  const baseNova = baseAnt - freteAnt + novoFrete;
+
+  // Taxas percentuais acompanham a nova base; taxas sem percentual ficam como estavam
+  const pctServ = Number(p.taxa_servico_percentual || 0);
+  const pctCart = Number(p.taxa_cartao_percentual || 0);
+  const taxaServ = pctServ > 0 ? Math.round(baseNova * (pctServ / 100)) : taxaServAnt;
+  const taxaCart = pctCart > 0 ? Math.round(baseNova * (pctCart / 100)) : taxaCartAnt;
+
+  return { base: baseNova, taxaServ, taxaCart, total: baseNova + taxaServ + taxaCart };
+}
+
+async function editarFretePedido(id) {
+  if (!["dono", "adminMaster", "gerente"].includes(perfilUsuario)) {
+    return alert("Apenas dono ou gerente podem alterar o frete de um pedido.");
+  }
+
+  const { data: p, error } = await supa
+    .from("pedidos")
+    .select(
+      "id, uid_temporal, tipo_entrega, status, cliente_nome, total_geral, frete_cobrado_cliente, frete_motoboy, " +
+      "taxa_servico_valor, taxa_servico_percentual, taxa_cartao_valor, taxa_cartao_percentual",
+    )
+    .eq("id", id)
+    .single();
+
+  if (error || !p) return alert("Erro ao buscar o pedido.");
+  if (p.tipo_entrega !== "delivery") return alert("Apenas pedidos de delivery possuem frete.");
+
+  window._freteEdit = p;
+  document.getElementById("frete-edit-modal")?.remove();
+
+  const estiloInput = "width:100%;padding:10px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:1rem;margin-top:3px;box-sizing:border-box";
+  const estiloLabel = "font-size:0.78rem;font-weight:600;color:#555;display:block;margin-top:12px";
+  const fmt = (v) => "Gs " + Number(v || 0).toLocaleString("es-PY");
+  const nomeCli = String(p.cliente_nome || "Cliente").replace(/</g, "&lt;");
+
+  const overlay = document.createElement("div");
+  overlay.id = "frete-edit-modal";
+  overlay.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px";
+  overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
+
+  overlay.innerHTML = `
+    <div style="background:#fff;border-radius:16px;width:100%;max-width:420px;padding:20px;box-shadow:0 10px 40px rgba(0,0,0,0.25)">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div style="font-weight:800;font-size:1.05rem">🛵 Editar frete do pedido</div>
+        <button onclick="document.getElementById('frete-edit-modal').remove()" style="background:#f3f4f6;border:none;border-radius:50%;width:32px;height:32px;font-size:1.1rem;cursor:pointer;color:#666">✕</button>
+      </div>
+      <div style="font-size:0.82rem;color:#666;margin-top:4px">#${p.uid_temporal || p.id} — ${nomeCli}</div>
+
+      <label style="${estiloLabel}">Frete cobrado do cliente (Gs)</label>
+      <input type="number" id="fedit-cliente" value="${Number(p.frete_cobrado_cliente || 0)}" min="0" step="1000" oninput="_atualizarPreviaFretePedido()" style="${estiloInput}">
+
+      <label style="${estiloLabel}">Pago ao motoboy (Gs)</label>
+      <input type="number" id="fedit-motoboy" value="${Number(p.frete_motoboy || 0)}" min="0" step="1000" style="${estiloInput}">
+
+      <div style="background:#f8fafc;border:1.5px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-top:14px;font-size:0.85rem">
+        <div style="display:flex;justify-content:space-between"><span style="color:#888">Total atual</span><strong>${fmt(p.total_geral)}</strong></div>
+        <div style="display:flex;justify-content:space-between;margin-top:4px"><span style="color:#888">Novo total</span><strong id="fedit-novo-total" style="color:#16a34a;font-size:1.05rem">${fmt(p.total_geral)}</strong></div>
+        <div id="fedit-aviso" style="font-size:0.72rem;color:#b45309;margin-top:6px;display:none"></div>
+      </div>
+
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <button onclick="document.getElementById('frete-edit-modal').remove()" style="flex:1;padding:12px;background:#f3f4f6;color:#333;border:none;border-radius:10px;font-weight:700;cursor:pointer">Cancelar</button>
+        <button onclick="salvarFretePedido()" style="flex:2;padding:12px;background:#2980b9;color:#fff;border:none;border-radius:10px;font-weight:800;cursor:pointer">💾 Salvar frete</button>
+      </div>
+    </div>`;
+
+  document.body.appendChild(overlay);
+  _atualizarPreviaFretePedido();
+  document.getElementById("fedit-cliente")?.focus();
+}
+
+function _atualizarPreviaFretePedido() {
+  const p = window._freteEdit;
+  if (!p) return;
+
+  const novoFrete = parseInt(document.getElementById("fedit-cliente")?.value || "0") || 0;
+  const calc = _calcularTotalComFretePedido(p, Math.max(0, novoFrete));
+
+  const el = document.getElementById("fedit-novo-total");
+  if (el) el.textContent = "Gs " + calc.total.toLocaleString("es-PY");
+
+  const aviso = document.getElementById("fedit-aviso");
+  if (aviso) {
+    const temTaxa = Number(p.taxa_servico_percentual || 0) > 0 || Number(p.taxa_cartao_percentual || 0) > 0;
+    aviso.style.display = temTaxa ? "block" : "none";
+    aviso.textContent = temTaxa ? "As taxas de serviço/cartão deste pedido foram recalculadas sobre o novo valor." : "";
+  }
+}
+
+async function salvarFretePedido() {
+  const p = window._freteEdit;
+  if (!p) return;
+
+  const novoFrete = parseInt(document.getElementById("fedit-cliente")?.value || "");
+  const novoMotoboy = parseInt(document.getElementById("fedit-motoboy")?.value || "");
+
+  if (isNaN(novoFrete) || novoFrete < 0 || isNaN(novoMotoboy) || novoMotoboy < 0) {
+    return alert("Informe valores válidos (0 ou maior) para o frete do cliente e do motoboy.");
+  }
+
+  const calc = _calcularTotalComFretePedido(p, novoFrete);
+
+  const { error } = await supa
+    .from("pedidos")
+    .update({
+      frete_cobrado_cliente: novoFrete,
+      frete_motoboy: novoMotoboy,
+      frete_a_combinar: false,
+      taxa_servico_valor: calc.taxaServ,
+      taxa_cartao_valor: calc.taxaCart,
+      total_geral: calc.total,
+    })
+    .eq("id", p.id);
+
+  if (error) return alert("Erro ao salvar o frete: " + error.message);
+
+  document.getElementById("frete-edit-modal")?.remove();
+  window._freteEdit = null;
+  _pdvToast("✅ Frete atualizado!");
+  carregarPedidos();
+}
+
+// ── Injeta o botão "🛵 Frete" nos pedidos de delivery da lista (desktop e mobile) ──
+async function _injetarBotaoFretePedidos() {
+  if (!["dono", "adminMaster", "gerente"].includes(perfilUsuario)) return;
+
+  const botoes = [
+    ...document.querySelectorAll(
+      '#lista-pedidos button[onclick^="imprimirPedido("], #lista-pedidos-cards button[onclick^="imprimirPedido("]',
+    ),
+  ];
+  if (!botoes.length) return;
+
+  const idDe = (b) => {
+    const m = /imprimirPedido\((\d+)\)/.exec(b.getAttribute("onclick") || "");
+    return m ? Number(m[1]) : null;
+  };
+
+  const cache = window._pedFreteTipoCache;
+  const faltando = [...new Set(botoes.map(idDe).filter((i) => i && !(i in cache)))];
+  if (faltando.length) {
+    const { data } = await supa.from("pedidos").select("id, tipo_entrega").in("id", faltando);
+    (data || []).forEach((r) => { cache[r.id] = r.tipo_entrega; });
+  }
+
+  botoes.forEach((b) => {
+    const id = idDe(b);
+    if (!id || cache[id] !== "delivery") return;
+    if (b.parentElement.querySelector(`.btn-frete-pedido[data-id="${id}"]`)) return;
+    b.insertAdjacentHTML(
+      "afterend",
+      `<button class="btn btn-sm btn-frete-pedido" data-id="${id}" onclick="editarFretePedido(${id})" title="Editar frete" style="background:#2980b9;color:#fff">🛵 Frete</button>`,
+    );
+  });
+}
+
+// Reaplica o botão sempre que a lista de pedidos for redesenhada (qualquer origem)
+let _freteObsTimer = null;
+function _iniciarObservadorFretePedidos() {
+  ["lista-pedidos", "lista-pedidos-cards"].forEach((elId) => {
+    const el = document.getElementById(elId);
+    if (!el || el.dataset.freteObs) return;
+    el.dataset.freteObs = "1";
+    new MutationObserver(() => {
+      clearTimeout(_freteObsTimer);
+      _freteObsTimer = setTimeout(() => _injetarBotaoFretePedidos().catch(() => {}), 120);
+    }).observe(el, { childList: true, subtree: true });
+  });
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", _iniciarObservadorFretePedidos);
+} else {
+  _iniciarObservadorFretePedidos();
+}
+
+// ==========================================
+// PDV — EDITAR PRODUTO DENTRO DO CARRINHO
+// O botão "✏️ Editar" reabre o modal do produto já preenchido e SUBSTITUI o item
+// (mesma posição e mesma quantidade). Itens simples seguem editando só a observação.
+// ==========================================
+
+function _pdvPizzaParseSabores(texto, nomesValidos) {
+  const out = [];
+  let resto = texto;
+  while (resto.length) {
+    const cand = nomesValidos
+      .filter((n) => resto === n || resto.startsWith(n + " / "))
+      .sort((a, b) => b.length - a.length)[0];
+    if (!cand) { out.push(resto); break; }
+    out.push(cand);
+    resto = resto === cand ? "" : resto.slice(cand.length + 3);
+  }
+  return out;
+}
+
+function _pdvPizzaPreencherEdicao(item) {
+  const st = window._pdvPizza;
+  if (!st) return;
+
+  const iTam = (st.p.tamanhos || []).findIndex((t) => t.nome === item.variacao);
+  if (iTam < 0) return;
+  _pdvPizzaEscolherTamanho(iTam);
+
+  const mSab = (item.montagem || []).find((m) => m.startsWith("Sabores: "));
+  const mBor = (item.montagem || []).find((m) => m.startsWith("Borda: "));
+
+  const nomes = mSab ? _pdvPizzaParseSabores(mSab.slice(9), st.saboresDisp.map((s) => s.nome)) : [];
+  const maxSab = Math.max(1, parseInt(st.tam?.max_sabores || st.p.max_sabores || 1));
+  const n = Math.min(Math.max(nomes.length, 1), maxSab);
+
+  _pdvPizzaEscolherDivisao(n);
+  nomes.slice(0, n).forEach((nome, slot) => {
+    const idx = st.saboresDisp.findIndex((s) => s.nome === nome);
+    if (idx >= 0) _pdvPizzaEscolherSabor(slot, idx);
+  });
+
+  if (mBor) {
+    const iB = (st.p.bordas || []).findIndex((b) => b.nome === mBor.slice(7));
+    if (iB >= 0 && document.querySelector("#_pdvpz-s4 ._pdvpz-borda")) _pdvPizzaEscolherBorda(iB);
+  }
+}
+
+// Açaí / Suco / Sorvete / Montável: reproduz os cliques do operador nas opções antigas
+function _pdvEditPrefillGenerico(tipo, item, cfg) {
+  const modal = document.getElementById("pdv-opcoes-modal");
+  if (!modal) return;
+
+  const clicar = (input) => input.closest("label")?.click();
+  const montagem = item.montagem || [];
+
+  const radioTam = { acai: "_pdv_acai_tam", suco: "_pdv_suco_tam", sorvete: "_pdv_sorv_tam" }[tipo];
+  const temTam = Array.isArray(cfg.tamanhos) && cfg.tamanhos.length > 0;
+  const partes = String(item.variacao || "").split(" — ");
+  const nomeTam = temTam ? partes[0] : "";
+
+  if (radioTam && temTam) {
+    const i = cfg.tamanhos.findIndex((t) => t.nome === nomeTam);
+    if (i > 0) {
+      const r = modal.querySelector(`input[name="${radioTam}"][value="${i}"]`);
+      if (r) clicar(r);
+    }
+  }
+
+  if (tipo === "sorvete") {
+    const nomeVar = temTam ? partes[1] : partes[0];
+    if (nomeVar) {
+      const r = [...modal.querySelectorAll('input[name="_pdv_sorv_var"]')].find((x) => x.value === nomeVar);
+      if (r && !r.checked) clicar(r);
+    }
+  }
+
+  modal.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+    if (montagem.includes(cb.value) && !cb.checked) clicar(cb);
+  });
+}
+
+// Abre o modal do produto em modo edição. Retorna false se o item não for editável.
+function pdvEditarItem(idx) {
+  const item = carrinhoPDV[idx];
+  if (!item || item._isKg) return false;
+
+  const produto = (produtosCachePDV || []).find((p) => p.id === item.id);
+  if (!produto) return false;
+
+  let cfg = produto.montagem_config;
+  if (typeof cfg === "string") {
+    try { cfg = JSON.parse(cfg); } catch (_) { cfg = null; }
+  }
+  const tipo = cfg && !Array.isArray(cfg) && cfg.__tipo ? cfg.__tipo : null;
+  if (!["pizza", "acai", "suco", "sorvete", "montavel", "variacoes"].includes(tipo)) return false;
+
+  let produtoModal = { ...produto, montagem_config: cfg };
+  if (tipo === "variacoes") {
+    const ativas = (cfg.variacoes || []).filter((v) => v.ativo !== false);
+    if (!ativas.length) return false;
+    produtoModal = { ...produto, montagem_config: { ...cfg, variacoes: ativas } };
+  }
+
+  window._pdvEdit = { item, tipo };
+  _mostrarModalOpcoesPDV(produtoModal, tipo);
+
+  const overlay = document.getElementById("pdv-opcoes-modal");
+  if (!overlay) { window._pdvEdit = null; return false; }
+  overlay.dataset.pdvEdit = "1";
+
+  // Aviso + botão
+  const caixa = overlay.firstElementChild;
+  if (caixa) {
+    const aviso = document.createElement("div");
+    aviso.style.cssText = "background:#eff6ff;border:1px solid #bfdbfe;color:#1d4ed8;border-radius:8px;padding:6px 10px;font-size:0.78rem;font-weight:700;margin-bottom:10px";
+    aviso.textContent = "✏️ Editando item do carrinho";
+    caixa.insertBefore(aviso, caixa.firstChild);
+  }
+  const btnAdd = overlay.querySelector("#_pdv-modal-add");
+  if (btnAdd) btnAdd.innerHTML = "💾 Salvar alterações";
+
+  const obsInput = overlay.querySelector("#_pdv-obs-input");
+  if (obsInput) obsInput.value = item.obs || "";
+
+  // Preenche as escolhas atuais
+  if (tipo === "pizza") {
+    _pdvPizzaPreencherEdicao(item);
+  } else if (tipo === "variacoes") {
+    const ativas = produtoModal.montagem_config.variacoes;
+    const i = ativas.findIndex((v) => v.nome === item.variacao);
+    if (i >= 0) pdvVarAlterarQtd(item.variacao, item.qtd, `var-qtd-${i}`);
+  } else {
+    _pdvEditPrefillGenerico(tipo, item, cfg);
+  }
+
+  return true;
+}
+
+// "✏️ Editar" do carrinho: produto configurável → editor completo; senão → só observação (como antes)
+const _pdvEditarObsOriginal = pdvEditarObs;
+pdvEditarObs = function (idx) {
+  if (pdvEditarItem(idx)) return;
+  return _pdvEditarObsOriginal.apply(this, arguments);
+};
+
+// Confirmação em modo edição: troca o item antigo pelo novo, na mesma posição e com a mesma quantidade
+const _pdvModalConfirmarSemEdicao = _pdvModalConfirmar;
+_pdvModalConfirmar = function (cacheKey) {
+  const modalEl = document.getElementById("pdv-opcoes-modal");
+  const ed = window._pdvEdit;
+  const emEdicao = !!(modalEl && modalEl.dataset.pdvEdit === "1" && ed);
+  const idx = emEdicao ? carrinhoPDV.indexOf(ed.item) : -1;
+
+  if (idx === -1) {
+    if (emEdicao) window._pdvEdit = null; // item já não está no carrinho: segue como adição normal
+    return _pdvModalConfirmarSemEdicao.apply(this, arguments);
+  }
+
+  // Remove o item antigo antes (evita somar com ele nas variações) e suprime o upsell de extras
+  const antigo = carrinhoPDV.splice(idx, 1)[0];
+  const tamAntes = carrinhoPDV.length;
+
+  const _deveOriginal = _deveMostrarExtrasGlobais;
+  _deveMostrarExtrasGlobais = () => false;
+  try {
+    _pdvModalConfirmarSemEdicao.apply(this, arguments);
+  } finally {
+    _deveMostrarExtrasGlobais = _deveOriginal;
+  }
+
+  // Modal continua aberto = validação falhou (ex.: faltou escolher sabor) → devolve o item antigo
+  if (document.getElementById("pdv-opcoes-modal")) {
+    carrinhoPDV.splice(idx, 0, antigo);
+    return;
+  }
+
+  window._pdvEdit = null;
+
+  // Item novo entrou no fim do carrinho: recoloca na posição original com a quantidade original
+  if (ed.tipo !== "variacoes" && carrinhoPDV.length > tamAntes) {
+    const novo = carrinhoPDV.pop();
+    novo.qtd = antigo.qtd;
+    carrinhoPDV.splice(idx, 0, novo);
+  }
+  atualizarCarrinhoPDV();
+};

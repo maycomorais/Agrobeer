@@ -608,7 +608,7 @@
 
     <div class="pdv-dir-dados">
       <div class="pdv-dado-row">
-        <div style="flex:0 0 76px">
+        <div id="pdv-mesa-col" style="flex:0 0 76px">
           <label class="pdv-dir-label" data-i18n="pdv.mesa_num">Mesa Nº</label>
           <input type="number" id="balcao-mesa" class="pdv-dir-input" placeholder="Nº" min="1" oninput="atualizarTextoBotaoPDV()" />
         </div>
@@ -624,35 +624,41 @@
     </div>
 
     <!-- Delivery Row (Oculto por padrão, ativado ao clicar na aba Delivery) -->
+        <!-- Delivery Row (Oculto por padrão, ativado ao clicar na aba Delivery) -->
     <div id="pdv-delivery-row" style="display:none;padding:0 12px 12px; background:#fff; border-bottom: 1px dashed #e2e8f0;">
-      <label class="pdv-dir-label">📍 <span data-i18n="pdv.endereco">Dirección</span></label>
-      <input type="text" id="balcao-endereco" class="pdv-dir-input" data-i18n-ph="pdv.endereco_ph" placeholder="Calle, número, barrio..." />
-      
-      <label class="pdv-dir-label" style="margin-top:5px">🗺️ <span data-i18n="pdv.link_gmaps">Link Google Maps</span></label>
-      <div style="display:flex;gap:5px;align-items:center">
-        <input type="url" id="balcao-gmaps-link" class="pdv-dir-input" placeholder="https://..." style="flex:1;font-size:0.78rem" oninput="pdvOnGmapsLinkInput(this.value)" />
+      <label class="pdv-dir-label">📍 <span data-i18n="pdv.link_gmaps">Link do Google Maps (endereço do cliente)</span></label>
+      <div style="display:flex;gap:6px;align-items:center">
+        <input type="url" id="balcao-gmaps-link" class="pdv-dir-input" placeholder="Cole o link do Google Maps" style="flex:1;font-size:0.78rem" oninput="pdvOnGmapsLinkInput(this.value)" />
         <a id="btn-abrir-gmaps" href="#" target="_blank" rel="noopener" style="display:none;padding:6px 8px;background:#4285f4;color:#fff;border-radius:5px;font-size:0.8rem;text-decoration:none;white-space:nowrap;line-height:1.4">🔗</a>
+        <button id="btn-gps-pdv" onclick="calcularFretePDV()" style="padding:8px 12px;background:#2980b9;color:#fff;border:none;border-radius:7px;font-size:0.8rem;cursor:pointer;font-weight:700;white-space:nowrap;height:36px">
+          📍 Calcular
+        </button>
       </div>
+
+      <!-- O endereço agora é o próprio link (preenchido automaticamente) -->
+      <input type="hidden" id="balcao-endereco" value="">
       <input type="hidden" id="balcao-geo-lat" value="">
       <input type="hidden" id="balcao-geo-lng" value="">
 
-            <div style="display:flex;gap:6px;align-items:center;margin-top:6px">
-        <div style="flex:1">
-          <label class="pdv-dir-label">🛵 <span data-i18n="pdv.frete_label">Valor Delivery (Gs)</span></label>
-          <input type="number" id="balcao-frete" class="pdv-dir-input" placeholder="Gs 0" min="0" step="1000" style="border-color:#27ae60;width:100%;box-sizing:border-box" oninput="atualizarCarrinhoPDV()" />
-          <input type="hidden" id="balcao-frete-motoboy" value="0">
+      <!-- Quadro do frete -->
+      <div id="pdv-frete-box" style="margin-top:8px;border:1.5px dashed #cbd5e1;border-radius:8px;padding:8px;min-height:56px">
+        <div id="frete-msg-pdv" style="font-size:0.78rem;min-height:18px"></div>
+
+        <div style="margin-top:6px">
+          <a href="#" onclick="pdvToggleFreteManual();return false" style="font-size:0.72rem;color:#2980b9;font-weight:600;text-decoration:none">✏️ Ajustar valor manualmente</a>
         </div>
-        <div style="flex-shrink:0;padding-top:18px;display:flex;gap:4px">
-          <!-- NOVO BOTÃO APLICAR -->
-          <button onclick="aplicarFretePDV()" style="padding:8px 11px;background:#2980b9;color:#fff;border:none;border-radius:7px;font-size:0.78rem;cursor:pointer;font-weight:700;white-space:nowrap;display:flex;align-items:center;height:36px">
+
+        <div id="pdv-frete-manual" style="display:none;gap:6px;align-items:flex-end;margin-top:6px">
+          <div style="flex:1">
+            <label class="pdv-dir-label">🛵 <span data-i18n="pdv.frete_label">Valor Delivery (Gs)</span></label>
+            <input type="number" id="balcao-frete" class="pdv-dir-input" placeholder="Gs 0" min="0" step="1000" style="border-color:#27ae60;width:100%;box-sizing:border-box" oninput="atualizarCarrinhoPDV()" />
+            <input type="hidden" id="balcao-frete-motoboy" value="0">
+          </div>
+          <button onclick="aplicarFretePDV()" style="padding:8px 11px;background:#27ae60;color:#fff;border:none;border-radius:7px;font-size:0.78rem;cursor:pointer;font-weight:700;white-space:nowrap;height:32px">
             ✓ Aplicar
-          </button>
-          <button id="btn-gps-pdv" onclick="calcularFretePDV()" style="padding:8px 11px;background:linear-gradient(135deg,#1a7a2e,#145a22);color:#fff;border:none;border-radius:7px;font-size:0.78rem;cursor:pointer;font-weight:700;white-space:nowrap;display:flex;align-items:center;gap:4px;height:36px">
-            📍 <span data-i18n="pdv.calcular_frete">GPS</span>
           </button>
         </div>
       </div>
-      <div id="frete-msg-pdv" style="font-size:0.76rem;margin-top:4px;min-height:16px;padding:3px 6px;border-radius:5px;"></div>
     </div>
   </div>
 

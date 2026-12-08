@@ -883,6 +883,11 @@ select.form-control, select.input-modern {
     position: sticky; top: 0; z-index: 1;
 }
 
+/* PDV — no Delivery não existe número de mesa */
+body:has(.pdv-tipo-tab[data-tipo="delivery"].active) #pdv-mesa-col {
+    display: none;
+}
+
 /* Totais + pagamento — scroll próprio, nunca empurra o footer */
 .pdv-dir-bottom-scroll {
   flex: 1;
